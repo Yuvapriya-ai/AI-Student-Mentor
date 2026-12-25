@@ -778,272 +778,1315 @@ Eight Core Modules:
         return figure;
     }
 
-    /* =====================================================
-       DIAGRAM GENERATOR
-    ===================================================== */
+   
+function getDiagramSteps(description, maxLines = 12) {
+    return String(description || "")
+        .split(/\n|;/)
+        .map(line => line.replace(/^\s*[-•*]\s*/, "").trim())
+        .filter(Boolean)
+        .slice(0, maxLines);
+}
 
-    function getDiagramSteps(description) {
-        const cleaned = String(description || "").trim();
+function createDiagramSVG(type, description) {
+    const diagramType = String(type || "flowchart").toLowerCase();
 
-        if (!cleaned) return [];
+const rawLines = getDiagramSteps(
+    description,
+    diagramType === "usecase" ||
+    diagramType === "class" ||
+    diagramType === "activity" ? 30 : 12
+);
+   
+    const escapeXML = value => String(value || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
 
-        let steps = cleaned
-            .split(/\n|;|→|->|➜/g)
-            .map((item) => item.trim())
-            .filter(Boolean);
+    const colors = {
+        background: "#ffffff",
+        border: "#475569",
+        text: "#172033",
+        blue: "#dbeafe",
+        green: "#dcfce7",
+        yellow: "#fef3c7",
+        purple: "#ede9fe",
+        line: "#64748b"
+    };
 
-        if (steps.length === 1) {
-            steps = cleaned
-                .split(/,\s*(?=[A-Z0-9])/)
-                .map((item) => item.trim())
-                .filter(Boolean);
-        }
+    const titles = {
+        flowchart: "Flowchart",
+        er: "Entity Relationship Diagram",
+        architecture: "System Architecture",
+        usecase: "Use Case Diagram",
+        class: "Class Diagram",
+        sequence: "Sequence Diagram",
+        activity: "Activity Diagram"
+    };
 
-        if (steps.length === 1) {
-            steps = ["Start", cleaned, "Process", "Result"];
-        }
+    const parts = [];
+    const add = value => parts.push(value);
 
-        return steps.slice(0, 6);
+    function text(x, y, value, size = 13, weight = 500, anchor = "middle") {
+        const words = String(value || "").split(/\s+/);
+        const maxChars = 25;
+        const lines = [];
+        let current = "";
+
+        words.forEach(word => {
+            if ((current + " " + word).trim().length > maxChars && current) {
+                lines.push(current);
+                current = word;
+            } else {
+                current = (current + " " + word).trim();
+            }
+        });
+
+        if (current) lines.push(current);
+
+        const startY = y - ((lines.length - 1) * size * 0.6);
+
+        add(`<text x="${x}" y="${startY}" font-family="Arial,sans-serif"
+            font-size="${size}" font-weight="${weight}" text-anchor="${anchor}"
+            fill="${colors.text}">`);
+
+        lines.forEach((line, index) => {
+            add(`<tspan x="${x}" dy="${index === 0 ? 0 : size * 1.25}">${escapeXML(line)}</tspan>`);
+        });
+
+        add("</text>");
     }
 
-    function createDiagramSVG(type, description) {
-        const steps = getDiagramSteps(description);
+    function rect(x, y, w, h, label, fill = colors.blue, radius = 8) {
+        add(`<rect x="${x}" y="${y}" width="${w}" height="${h}"
+            rx="${radius}" fill="${fill}" stroke="${colors.border}" stroke-width="1.5"/>`);
+        text(x + w / 2, y + h / 2 + 4, label);
+    }
 
-        if (!steps.length) {
-            throw new Error("Enter a diagram description first.");
+    function ellipse(x, y, rx, ry, label, fill = colors.purple) {
+        add(`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}"
+            fill="${fill}" stroke="${colors.border}" stroke-width="1.5"/>`);
+        text(x, y + 4, label);
+    }
+
+    function diamond(cx, cy, w, h, label) {
+        add(`<polygon points="${cx},${cy - h / 2} ${cx + w / 2},${cy} ${cx},${cy + h / 2} ${cx - w / 2},${cy}"
+            fill="${colors.yellow}" stroke="${colors.border}" stroke-width="1.5"/>`);
+        text(cx, cy + 4, label, 12);
+    }
+
+    function line(x1, y1, x2, y2, arrow = true, label = "") {
+        add(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"
+            stroke="${colors.line}" stroke-width="1.6"
+            ${arrow ? 'marker-end="url(#arrow)"' : ""}/>`);
+        if (label) text((x1 + x2) / 2 + 18, (y1 + y2) / 2 - 5, label, 11);
+    }
+
+    function heading(width) {
+    text(width / 2, 32, titles[diagramType] || "Diagram", 19, 700);
+}
+
+    function startSVG(width, height) {
+        add(`<svg xmlns="http://www.w3.org/2000/svg"
+            width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`);
+        add(`<defs>
+            <marker id="arrow" markerWidth="8" markerHeight="8"
+                refX="7" refY="4" orient="auto">
+                <path d="M0,0 L8,4 L0,8 Z" fill="${colors.line}"/>
+            </marker>
+        </defs>`);
+        add(`<rect width="${width}" height="${height}" fill="${colors.background}"/>`);
+        heading(width);
+    }
+
+    function finishSVG() {
+        add("</svg>");
+        return parts.join("");
+    }
+
+   
+function parseArrow(lineValue) {
+    const value = String(lineValue || "").trim();
+
+    // Explicit UML association format
+    const associationMatch = value.match(
+        /^Association\s*:\s*(.+?)\s*-\s*(.+)$/i
+    );
+
+    if (associationMatch) {
+        return [
+            associationMatch[1].trim(),
+            associationMatch[2].trim()
+        ];
+    }
+
+    // Existing arrow formats
+    const match = value.match(
+        /^(.+?)\s*(?:->|→|➜)\s*(.+)$/
+    );
+
+    return match
+        ? [match[1].trim(), match[2].trim()]
+        : null;
+}
+
+
+   //FLOWCHART DIAGRAM
+
+    // FLOWCHART
+    if (diagramType === "flowchart") {
+        const decisionIndex = rawLines.findIndex(value =>
+            value.includes("?")
+        );
+
+        const yesLine = rawLines.find(value =>
+            /^YES\s*:/i.test(value)
+        );
+
+        const noLine = rawLines.find(value =>
+            /^NO\s*:/i.test(value)
+        );
+
+        const hasBranches = decisionIndex >= 0 && yesLine && noLine;
+
+        const width = 620;
+        const centerX = 310;
+        const startY = 85;
+        const gap = 105;
+
+        startSVG(
+            width,
+            hasBranches
+                ? Math.max(260, 310 + rawLines.length * 75)
+                : Math.max(150, 100 + rawLines.length * 105)
+        );
+
+        function drawNode(item, x, y) {
+            const value = item.trim();
+            const lower = value.toLowerCase();
+
+            if (/^(start|end|begin|stop)\b/.test(lower)) {
+                ellipse(x, y, 75, 25, value, colors.green);
+            } else if (value.includes("?")) {
+                diamond(x, y, 175, 70, value);
+            } else if (/^(input|output)\s*:/i.test(value)) {
+                add(`<polygon points="${x - 85},${y - 27} ${x + 85},${y - 27} ${x + 70},${y + 27} ${x - 70},${y + 27}"
+                    fill="${colors.purple}" stroke="${colors.border}" stroke-width="1.5"/>`);
+                text(x, y + 4, value, 12);
+            } else {
+                rect(x - 100, y - 28, 200, 56, value);
+            }
         }
 
-        const boxWidth = 210;
-        const boxHeight = 58;
-        const gap = 34;
-        const left = 35;
-        const top = 30;
-        const width = 390;
+        if (!hasBranches) {
+            rawLines.forEach((value, index) => {
+                const y = startY + index * gap;
 
-        const height =
-            top * 2 +
-            steps.length * boxHeight +
-            (steps.length - 1) * gap;
+                drawNode(value, centerX, y);
 
-        const colors = [
-            "#dbeafe",
-            "#e0e7ff",
-            "#dcfce7",
-            "#fef3c7",
-            "#fce7f3",
-            "#e0f2fe"
-        ];
+                if (index < rawLines.length - 1) {
+                    line(centerX, y + 32, centerX, y + 72);
+                }
+            });
 
-        function wrapText(text, maxLength = 27) {
-            const words = String(text).split(/\s+/);
+            return finishSVG();
+        }
+
+        const before = rawLines.slice(0, decisionIndex);
+        const decision = rawLines[decisionIndex];
+
+        const yesLabel = yesLine.replace(/^YES\s*:\s*/i, "");
+        const noLabel = noLine.replace(/^NO\s*:\s*/i, "");
+
+        const after = rawLines.slice(decisionIndex + 1).filter(value =>
+            !/^YES\s*:/i.test(value) &&
+            !/^NO\s*:/i.test(value)
+        );
+
+        // Draw steps before the decision
+        before.forEach((value, index) => {
+            const y = startY + index * gap;
+
+            drawNode(value, centerX, y);
+
+            if (index < before.length - 1) {
+                line(centerX, y + 32, centerX, y + 72);
+            } else {
+                line(centerX, y + 32, centerX, y + 72);
+            }
+        });
+
+        const decisionY = startY + before.length * gap;
+
+        // Draw decision
+        drawNode(decision, centerX, decisionY);
+
+        // Draw YES and NO branches
+        const branchY = decisionY + 145;
+        const yesX = 155;
+        const noX = 465;
+
+        line(centerX - 20, decisionY + 35, yesX, branchY - 32);
+        text(yesX - 12, decisionY + 75, "YES", 12, 700);
+
+        line(centerX + 20, decisionY + 35, noX, branchY - 32);
+        text(noX + 12, decisionY + 75, "NO", 12, 700);
+
+        rect(
+            yesX - 105,
+            branchY - 28,
+            210,
+            56,
+            yesLabel,
+            colors.green
+        );
+
+        rect(
+            noX - 105,
+            branchY - 28,
+            210,
+            56,
+            noLabel,
+            colors.yellow
+        );
+
+        // Draw common steps after both branches
+        if (after.length) {
+            const firstAfterY = branchY + 145;
+
+                // YES branch continues to the next process
+    line(yesX, branchY + 32, centerX - 25, firstAfterY - 32);
+
+    // NO branch loops back to employee data validation
+    add(`<path
+        d="M ${noX + 105} ${branchY}
+           H 590
+           V ${decisionY}
+           H ${centerX + 87}"
+        fill="none"
+        stroke="${colors.line}"
+        stroke-width="1.8"
+        marker-end="url(#arrow)"
+    />`);
+
+            after.forEach((value, index) => {
+                const y = firstAfterY + index * gap;
+
+                drawNode(value, centerX, y);
+
+                if (index < after.length - 1) {
+                    line(centerX, y + 32, centerX, y + 72);
+                }
+            });
+        }
+
+        return finishSVG();
+    }
+
+
+   
+// ACTIVITY DIAGRAM
+if (diagramType === "activity") {
+
+    const parsedItems = rawLines.map(value => {
+        const raw = value.trim();
+
+        const branchMatch = raw.match(/^(YES|NO)\s*:\s*(.+)$/i);
+        const typeMatch = raw.match(
+            /^(activity|decision|start|end|initial|final)\s*:\s*(.+)$/i
+        );
+
+        const label = branchMatch
+            ? branchMatch[2].trim()
+            : typeMatch
+                ? typeMatch[2].trim()
+                : raw;
+
+        return {
+            label,
+            branch: branchMatch ? branchMatch[1].toUpperCase() : null,
+            decision: /^decision\s*:/i.test(raw) || label.includes("?"),
+            terminal: /^(start|end|initial|final)\b/i.test(raw),
+            terminalType: typeMatch ? typeMatch[1].toLowerCase() : ""
+        };
+    });
+
+    // Group YES/NO outcomes after each decision
+    const rows = [];
+
+    for (let i = 0; i < parsedItems.length; i++) {
+        const item = parsedItems[i];
+
+        if (item.branch) continue;
+
+        rows.push({
+            kind: "node",
+            nodes: [item]
+        });
+
+        if (item.decision) {
+            const branches = [];
+
+            while (
+                i + 1 < parsedItems.length &&
+                parsedItems[i + 1].branch
+            ) {
+                branches.push(parsedItems[++i]);
+            }
+
+            if (branches.length) {
+                rows.push({
+                    kind: "branches",
+                    nodes: branches
+                });
+            }
+        }
+    }
+
+    const width = 650;
+    const rowGap = 135;
+    const height = Math.max(220, 150 + rows.length * rowGap);
+
+    startSVG(width, height);
+
+    const centerX = width / 2;
+
+    // Calculate node positions
+    rows.forEach((row, index) => {
+        row.y = 100 + index * rowGap;
+
+        if (row.kind === "branches" && row.nodes.length > 1) {
+            const gap = 230;
+            row.positions = row.nodes.map((node, i) => ({
+                x: centerX + (i === 0 ? -gap / 2 : gap / 2),
+                node
+            }));
+        } else {
+            row.positions = row.nodes.map(node => ({
+                x: centerX,
+                node
+            }));
+        }
+    });
+
+    // Draw connectors before shapes
+    for (let i = 0; i < rows.length - 1; i++) {
+        const previous = rows[i];
+        const current = rows[i + 1];
+
+        if (
+            previous.kind === "node" &&
+            current.kind === "branches"
+        ) {
+            const fromX = previous.positions[0].x;
+
+            current.positions.forEach(position => {
+                line(
+                    fromX, previous.y + 35,
+                    position.x, current.y - 30,
+                    true
+                );
+
+                text(
+                    (fromX + position.x) / 2,
+                    (previous.y + current.y) / 2 - 8,
+                    position.node.branch,
+                    11
+                );
+            });
+
+        } else if (
+            previous.kind === "branches" &&
+            current.kind === "node"
+        ) {
+            const mergeY = (previous.y + current.y) / 2;
+
+            previous.positions.forEach(position => {
+                line(
+                    position.x, previous.y + 30,
+                    centerX, mergeY,
+                    false
+                );
+            });
+
+            line(
+                centerX, mergeY,
+                centerX, current.y - 35,
+                true
+            );
+
+        } else {
+            line(
+                centerX, previous.y + 35,
+                centerX, current.y - 35,
+                true
+            );
+        }
+    }
+
+    // Draw activity nodes
+    rows.forEach(row => {
+        row.positions.forEach(position => {
+            const item = position.node;
+            const x = position.x;
+            const y = row.y;
+
+           if (item.terminalType === "end" || item.terminalType === "final") {
+    // UML Activity Final Node
+    add(`<circle cx="${x}" cy="${y}" r="12"
+        fill="#ffffff" stroke="${colors.border}" stroke-width="2"/>`);
+    add(`<circle cx="${x}" cy="${y}" r="7"
+        fill="${colors.text}"/>`);
+
+    text(x, y + 30, item.label, 11);
+
+} else if (item.terminal) {
+    // Start node
+    ellipse(x, y, 105, 28, item.label, colors.green);
+
+} else if (item.decision) {
+                diamond(x, y, 180, 76, item.label);
+            } else {
+                rect(
+                    x - 95, y - 28,
+                    190, 56,
+                    item.label,
+                    colors.blue,
+                    18
+                );
+            }
+        });
+    });
+
+    return finishSVG();
+}
+
+    //ER DIAGRAM
+
+    // ENTITY RELATIONSHIP DIAGRAM
+    if (diagramType === "er") {
+        const entities = [];
+        const relationships = [];
+        console.log("CLASS RELATIONSHIPS:", relationships);
+console.log("CLASS POSITIONS:", positions);
+
+        rawLines.forEach(value => {
+            const entityMatch = value.match(/^Entity\s*:\s*([^|]+)(?:\|\s*(.+))?$/i);
+
+            if (entityMatch) {
+                entities.push({
+                    name: entityMatch[1].trim(),
+                    attributes: (entityMatch[2] || "")
+                        .split(",")
+                        .map(v => v.trim())
+                        .filter(Boolean)
+                });
+                return;
+            }
+
+            const relationshipMatch = value.match(
+    /^Relationship\s*:\s*(.+?)\s*-\s*(1\s*:\s*N|1\s*:\s*1|N\s*:\s*1|N\s*:\s*N)\s*-\s*(.+)$/i
+);
+            const cardinalityMatch = value.match(
+                /^(.+?)\s+(1:N|N:1|1:1|M:N)\s+(.+)$/i
+            );
+
+            if (relationshipMatch) {
+                relationships.push({
+                    first: relationshipMatch[1].trim(),
+                    label: relationshipMatch[2].trim(),
+                    second: relationshipMatch[3].trim()
+                });
+            } else if (cardinalityMatch) {
+                relationships.push({
+                    first: cardinalityMatch[1].trim(),
+                    label: cardinalityMatch[2].trim(),
+                    second: cardinalityMatch[3].trim()
+                });
+            }
+        });
+
+        if (!entities.length) {
+            entities.push(...rawLines.map(value => ({
+                name: value,
+                attributes: []
+            })));
+        }
+
+        const width = 650;
+        const columns = 2;
+        const cardWidth = 245;
+        const headerHeight = 42;
+        const attributeSpacing = 24;
+        const rowSpacing = 95;
+
+        const positions = {};
+        const rowHeights = [];
+
+        // Calculate each entity's actual height.
+        entities.forEach((entity, index) => {
+            entity.height = Math.max(
+                78,
+                66 + entity.attributes.length * attributeSpacing
+            );
+
+            const row = Math.floor(index / columns);
+
+            rowHeights[row] = Math.max(
+                rowHeights[row] || 0,
+                entity.height
+            );
+        });
+
+        // Calculate dynamic row positions.
+        const rowPositions = [];
+        let currentY = 75;
+
+        rowHeights.forEach((height, index) => {
+            rowPositions[index] = currentY;
+            currentY += height + rowSpacing;
+        });
+
+        const height = Math.max(
+            220,
+            currentY - rowSpacing + 65
+        );
+
+        startSVG(width, height);
+
+        // Calculate entity positions.
+        entities.forEach((entity, index) => {
+            const col = index % columns;
+            const row = Math.floor(index / columns);
+
+            entity.x = 35 + col * 315;
+            entity.y = rowPositions[row];
+
+            positions[entity.name.toLowerCase()] = entity;
+        });
+
+        // Draw relationships FIRST so they remain behind entities.
+        relationships.forEach(rel => {
+            const first = positions[rel.first.toLowerCase()];
+            const second = positions[rel.second.toLowerCase()];
+
+            if (!first || !second) return;
+
+            let x1, y1, x2, y2;
+            let labelX, labelY;
+
+            if (first.y === second.y) {
+                // Horizontal connection between entities.
+                const left = first.x < second.x ? first : second;
+                const right = first.x < second.x ? second : first;
+
+                x1 = left.x + cardWidth;
+                y1 = left.y + headerHeight / 2;
+
+                x2 = right.x;
+                y2 = right.y + headerHeight / 2;
+
+                labelX = (x1 + x2) / 2;
+                labelY = y1 - 10;
+
+            } else if (first.x === second.x) {
+                // Vertical connection between entities.
+                const top = first.y < second.y ? first : second;
+                const bottom = first.y < second.y ? second : first;
+
+                x1 = top.x + cardWidth / 2;
+                y1 = top.y + top.height;
+
+                x2 = bottom.x + cardWidth / 2;
+                y2 = bottom.y;
+
+                labelX = x1 + 32;
+                labelY = (y1 + y2) / 2;
+
+            } else {
+                // Diagonal connection between different columns and rows.
+                const firstCenterX = first.x + cardWidth / 2;
+                const secondCenterX = second.x + cardWidth / 2;
+
+                if (second.y > first.y) {
+                    x1 = firstCenterX;
+                    y1 = first.y + first.height;
+                    x2 = secondCenterX;
+                    y2 = second.y;
+                } else {
+                    x1 = firstCenterX;
+                    y1 = first.y;
+                    x2 = secondCenterX;
+                    y2 = second.y + second.height;
+                }
+
+                labelX = (x1 + x2) / 2 + 15;
+                labelY = (y1 + y2) / 2;
+            }
+
+            line(x1, y1, x2, y2, false);
+            text(labelX, labelY, rel.label, 11);
+        });
+
+        // Draw entity boxes AFTER relationships.
+        entities.forEach(entity => {
+            const x = entity.x;
+            const y = entity.y;
+            const h = entity.height;
+
+            add(`<rect x="${x}" y="${y}" width="${cardWidth}" height="${h}"
+                fill="#ffffff" stroke="${colors.border}" stroke-width="1.5"/>`);
+
+            add(`<rect x="${x}" y="${y}" width="${cardWidth}" height="${headerHeight}"
+                fill="${colors.blue}" stroke="${colors.border}" stroke-width="1"/>`);
+
+            text(
+                x + cardWidth / 2,
+                y + 27,
+                entity.name,
+                14,
+                700
+            );
+
+            entity.attributes.forEach((attribute, attrIndex) => {
+                text(
+                    x + 12,
+                    y + 66 + attrIndex * attributeSpacing,
+                    attribute,
+                    12,
+                    400,
+                    "start"
+                );
+            });
+        });
+
+        return finishSVG();
+    }
+
+    // SYSTEM ARCHITECTURE
+    if (diagramType === "architecture") {
+
+        const items = [];
+
+        rawLines.forEach(value => {
+            const cleaned = value.trim();
+
+            if (
+                !cleaned ||
+                /^workforceiq system architecture$/i.test(cleaned) ||
+                /^(flow|output)\s*:/i.test(cleaned) ||
+                cleaned.includes("→")
+            ) {
+                return;
+            }
+
+            const match = cleaned.match(/^([^:]+):\s*(.+)$/);
+
+            if (match) {
+                items.push({
+                    label: match[1].trim(),
+                    detail: match[2].trim()
+                });
+            }
+        });
+
+        if (!items.length) {
+            rawLines.forEach(value => {
+                const cleaned = value.trim();
+
+                if (cleaned && !cleaned.includes("→")) {
+                    items.push({
+                        label: cleaned,
+                        detail: ""
+                    });
+                }
+            });
+        }
+
+        const width = 650;
+        const cardX = 65;
+        const cardWidth = 520;
+        const headerHeight = 42;
+        const lineHeight = 24;
+        const bodyPadding = 18;
+        const gap = 35;
+
+        // Wrap descriptions using the same limit as the text helper.
+        function wrapArchitectureText(value, maxChars = 25) {
+            const words = String(value || "").split(/\s+/);
             const lines = [];
             let current = "";
 
-            for (const word of words) {
-                const next = current ? `${current} ${word}` : word;
+            words.forEach(word => {
+                const candidate = current
+                    ? current + " " + word
+                    : word;
 
-                if (next.length > maxLength && current) {
+                if (candidate.length > maxChars && current) {
                     lines.push(current);
                     current = word;
                 } else {
-                    current = next;
+                    current = candidate;
                 }
-            }
+            });
 
             if (current) lines.push(current);
-            return lines.slice(0, 2);
+
+            return lines;
         }
 
-        let shapes = "";
+        // Calculate exact line counts and card heights.
+        items.forEach(item => {
+            item.detailLines = wrapArchitectureText(item.detail);
 
-        steps.forEach((step, index) => {
-            const y = top + index * (boxHeight + gap);
-            const fill = colors[index % colors.length];
-
-            if (index > 0) {
-                const previousBottom =
-                    top + (index - 1) * (boxHeight + gap) + boxHeight;
-
-                const arrowX = left + boxWidth / 2;
-                const arrowEndY = y - 5;
-
-                shapes += `
-                    <line x1="${arrowX}" y1="${previousBottom}"
-                          x2="${arrowX}" y2="${arrowEndY}"
-                          stroke="#64748b" stroke-width="2"/>
-                    <polygon
-                        points="${arrowX - 5},${arrowEndY - 6}
-                                ${arrowX + 5},${arrowEndY - 6}
-                                ${arrowX},${arrowEndY}"
-                        fill="#64748b"/>
-                `;
-            }
-
-            const lines = wrapText(step);
-            const textY =
-                y + boxHeight / 2 - ((lines.length - 1) * 7);
-
-            const textLines = lines.map((line, lineIndex) => `
-                <text
-                    x="${left + boxWidth / 2}"
-                    y="${textY + lineIndex * 16}"
-                    text-anchor="middle"
-                    font-family="Arial, sans-serif"
-                    font-size="12"
-                    font-weight="600"
-                    fill="#1e293b"
-                >${escapeXML(line)}</text>
-            `).join("");
-
-            const radius = type === "usecase" ? 27 : 8;
-
-            shapes += `
-                <rect x="${left}" y="${y}" width="${boxWidth}"
-                      height="${boxHeight}" rx="${radius}"
-                      fill="${fill}" stroke="#64748b" stroke-width="1.3"/>
-                ${textLines}
-            `;
+            item.height =
+                headerHeight +
+                bodyPadding +
+                Math.max(1, item.detailLines.length) * lineHeight +
+                bodyPadding;
         });
 
-        const titles = {
-            er: "Entity Relationship Diagram",
-            flowchart: "Flowchart",
-            architecture: "System Architecture",
-            usecase: "Use Case Diagram",
-            class: "Class Diagram",
-            sequence: "Sequence Diagram",
-            activity: "Activity Diagram"
-        };
+        const totalHeight = items.reduce(
+            (sum, item) => sum + item.height,
+            0
+        );
 
-        const title = titles[type] || "Project Diagram";
+        const height = Math.max(
+            200,
+            65 + totalHeight +
+            Math.max(0, items.length - 1) * gap + 40
+        );
 
-        return `
-            <svg xmlns="http://www.w3.org/2000/svg"
-                 width="${width}" height="${height + 35}"
-                 viewBox="0 0 ${width} ${height + 35}"
-                 role="img" aria-label="${escapeXML(title)}">
-                <rect width="100%" height="100%" fill="#ffffff" rx="8"/>
-                <text x="${width / 2}" y="19"
-                      text-anchor="middle"
-                      font-family="Arial, sans-serif"
-                      font-size="13" font-weight="700"
-                      fill="#1e293b">${escapeXML(title)}</text>
-                ${shapes}
-            </svg>
-        `;
-    }
+        startSVG(width, height);
 
-    async function generateDiagram() {
-        if (!diagramDescription || !generateDiagramBtn) return;
+        let currentY = 65;
 
-        const description = diagramDescription.value.trim();
+        items.forEach((item, index) => {
+            const x = cardX;
+            const y = currentY;
+            const h = item.height;
 
-        if (!description) {
-            setStatus(
-                diagramStatus,
-                "Please describe the diagram first.",
-                "warning"
+            // Outer card.
+            add(`<rect x="${x}" y="${y}" width="${cardWidth}" height="${h}"
+                rx="8" ry="8"
+                fill="#ffffff"
+                stroke="${colors.border}"
+                stroke-width="1.5"/>`);
+
+            // Header.
+            add(`<rect x="${x}" y="${y}" width="${cardWidth}" height="${headerHeight}"
+                rx="8" ry="8"
+                fill="${colors.blue}"
+                stroke="${colors.border}"
+                stroke-width="1"/>`);
+
+            text(
+                x + cardWidth / 2,
+                y + 27,
+                item.label,
+                13,
+                700
             );
-            diagramDescription.focus();
-            return;
-        }
 
-        generateDiagramBtn.disabled = true;
-        setStatus(diagramStatus, "Creating diagram...");
+            // Body text: each line gets its own fixed vertical position.
+            item.detailLines.forEach((detail, lineIndex) => {
+                const textY =
+                    y + headerHeight +
+                    bodyPadding +
+                    11 +
+                    lineIndex * lineHeight;
 
-        let objectURL = null;
-
-        try {
-            const type = getValue("diagramType", "flowchart");
-            const svg = createDiagramSVG(type, description);
-
-            const blob = new Blob([svg], {
-                type: "image/svg+xml;charset=utf-8"
+                add(`<text
+                    x="${x + cardWidth / 2}"
+                    y="${textY}"
+                    font-family="Arial,sans-serif"
+                    font-size="11"
+                    font-weight="400"
+                    text-anchor="middle"
+                    fill="${colors.text}">${escapeXML(detail)}</text>`);
             });
 
-            objectURL = URL.createObjectURL(blob);
+            // Connector to the next layer.
+            if (index < items.length - 1) {
+                line(
+                    x + cardWidth / 2,
+                    y + h,
+                    x + cardWidth / 2,
+                    y + h + gap - 5
+                );
+            }
 
-            const image = new Image();
+            currentY += h + gap;
+        });
 
-            const pngDataURL = await new Promise((resolve, reject) => {
-                image.onload = () => {
-                    try {
-                        const canvas = document.createElement("canvas");
-                        canvas.width = image.naturalWidth * 2;
-                        canvas.height = image.naturalHeight * 2;
+        return finishSVG();
+    }
 
-                        const context = canvas.getContext("2d");
 
-                        if (!context) {
-                            throw new Error("Canvas is unavailable.");
-                        }
+    
+    // USE CASE DIAGRAM
+    if (diagramType === "usecase") {
+        const actors = [];
+        const useCases = [];
+        const associations = [];
 
-                        context.fillStyle = "#ffffff";
-                        context.fillRect(0, 0, canvas.width, canvas.height);
+        rawLines.forEach(value => {
+            const actorMatch = value.match(/^Actor\s*:\s*(.+)$/i);
+            const useCaseMatch = value.match(/^(?:Use case|Usecase)\s*:\s*(.+)$/i);
+            const pair = parseArrow(value);
 
-                        context.drawImage(
-                            image,
-                            0,
-                            0,
-                            canvas.width,
-                            canvas.height
-                        );
+            if (actorMatch) actors.push(actorMatch[1].trim());
+            else if (useCaseMatch) useCases.push(useCaseMatch[1].trim());
+            else if (pair) associations.push(pair);
+        });
 
-                        const png = canvas.toDataURL("image/png");
+        if (!actors.length && !useCases.length) {
+            useCases.push(...rawLines);
+        }
 
-                        if (!png.startsWith("data:image/png;base64,")) {
-                            throw new Error("Could not create PNG image data.");
-                        }
+        const width = 650;
+        const height = Math.max(220, 140 + Math.max(actors.length, useCases.length) * 90);
+        startSVG(width, height);
 
-                        resolve(png);
-                    } catch (error) {
-                        reject(error);
+        add(`<rect x="205" y="65" width="400" height="${height - 90}"
+            fill="none" stroke="${colors.border}" stroke-width="1.5" stroke-dasharray="6 4"/>`);
+        text(405, 85, "System Boundary", 13, 700);
+
+        actors.forEach((actor, index) => {
+            const y = 135 + index * 95;
+            add(`<circle cx="90" cy="${y - 18}" r="13" fill="none" stroke="${colors.border}" stroke-width="2"/>`);
+            add(`<line x1="90" y1="${y - 5}" x2="90" y2="${y + 30}" stroke="${colors.border}" stroke-width="2"/>`);
+            add(`<line x1="65" y1="${y + 8}" x2="115" y2="${y + 8}" stroke="${colors.border}" stroke-width="2"/>`);
+            add(`<line x1="90" y1="${y + 30}" x2="70" y2="${y + 55}" stroke="${colors.border}" stroke-width="2"/>`);
+            add(`<line x1="90" y1="${y + 30}" x2="110" y2="${y + 55}" stroke="${colors.border}" stroke-width="2"/>`);
+            text(90, y + 75, actor, 12);
+        });
+
+        useCases.forEach((useCase, index) => {
+            const y = 125 + index * 85;
+            ellipse(405, y, 125, 27, useCase, colors.purple);
+        });
+
+        associations.forEach(([actor, useCase]) => {
+            const actorIndex = actors.findIndex(v => v.toLowerCase() === actor.toLowerCase());
+            const caseIndex = useCases.findIndex(v => v.toLowerCase() === useCase.toLowerCase());
+
+            if (actorIndex >= 0 && caseIndex >= 0) {
+                line(115, 135 + actorIndex * 95, 280, 125 + caseIndex * 85, false);
+            }
+        });
+
+        return finishSVG();
+    }
+
+  
+    // CLASS DIAGRAM
+    if (diagramType === "class") {
+        const classes = [];
+        const relationships = [];
+        let currentClass = null;
+
+        rawLines.forEach(value => {
+            const classMatch = value.match(/^Class\s*:\s*(.+)$/i);
+            const attrMatch = value.match(/^Attributes?\s*:\s*(.+)$/i);
+            const methodMatch = value.match(/^Methods?\s*:\s*(.+)$/i);
+            const relationshipMatch = value.match(
+                /^Relationship\s*:\s*(.+?)\s*-\s*(1:N|1:1|N:1|N:N)\s*-\s*(.+)$/i
+            );
+
+            if (classMatch) {
+                currentClass = {
+                    name: classMatch[1].trim(),
+                    attributes: [],
+                    methods: []
+                };
+                classes.push(currentClass);
+            } else if (attrMatch && currentClass) {
+                currentClass.attributes.push(
+                    ...attrMatch[1].split(",").map(v => v.trim()).filter(Boolean)
+                );
+            } else if (methodMatch && currentClass) {
+                currentClass.methods.push(
+                    ...methodMatch[1].split(",").map(v => v.trim()).filter(Boolean)
+                );
+            } else if (relationshipMatch) {
+                relationships.push({
+                    from: relationshipMatch[1].trim(),
+                    cardinality: relationshipMatch[2].toUpperCase(),
+                    to: relationshipMatch[3].trim()
+                });
+            }
+        });
+
+      
+        const width = 760;
+        const columns = 2;
+        const boxWidth = 340;
+        const columnGap = 35;
+        const startX = 25;
+        const startY = 75;
+        const rowGap = 65;
+
+        const boxHeights = classes.map(item =>
+            65 + (item.attributes.length + item.methods.length) * 25
+        );
+
+        const rowHeights = [];
+
+        for (let i = 0; i < classes.length; i += columns) {
+            rowHeights.push(
+                Math.max(...boxHeights.slice(i, i + columns), 0)
+            );
+        }
+
+        const rowPositions = [];
+        let nextY = startY;
+
+        rowHeights.forEach((rowHeight, index) => {
+            rowPositions[index] = nextY;
+            nextY += rowHeight + rowGap;
+        });
+
+        const height = Math.max(180, nextY - rowGap + 25);
+
+        startSVG(width, height);
+
+        const positions = {};
+
+        classes.forEach((item, index) => {
+            const column = index % columns;
+            const row = Math.floor(index / columns);
+            const x = startX + column * (boxWidth + columnGap);
+            const y = rowPositions[row];
+            const h = boxHeights[index];
+
+            positions[item.name.toLowerCase()] = {
+                x, y, width: boxWidth, height: h
+            };
+
+            add(`<rect x="${x}" y="${y}" width="${boxWidth}" height="${h}"
+                fill="#ffffff" stroke="${colors.border}" stroke-width="1.5"/>`);
+
+            add(`<rect x="${x}" y="${y}" width="${boxWidth}" height="38"
+                fill="${colors.blue}" stroke="${colors.border}" stroke-width="1"/>`);
+
+            text(x + boxWidth / 2, y + 25, item.name, 14, 700);
+
+            const methodStart = y + 55 + item.attributes.length * 25;
+
+            add(`<line x1="${x}" y1="${methodStart - 10}"
+                x2="${x + boxWidth}" y2="${methodStart - 10}"
+                stroke="${colors.border}"/>`);
+
+            item.attributes.forEach((attribute, i) => {
+                text(x + 12, y + 60 + i * 25, attribute, 10, 400, "start");
+            });
+
+            item.methods.forEach((method, i) => {
+                text(x + 12, methodStart + 12 + i * 25, method, 10, 400, "start");
+            });
+        });
+
+       
+       
+      
+       
+        // Draw relationships between classes (generic routing)
+        relationships.forEach((rel, index) => {
+            const from = positions[rel.from.toLowerCase()];
+            const to = positions[rel.to.toLowerCase()];
+
+            if (!from || !to) return;
+
+            const fromCenterX = from.x + from.width / 2;
+            const fromCenterY = from.y + from.height / 2;
+            const toCenterX = to.x + to.width / 2;
+            const toCenterY = to.y + to.height / 2;
+
+            let x1, y1, x2, y2;
+            let path;
+            let labelX, labelY;
+
+            // Same row: horizontal connection
+            if (from.y === to.y) {
+                const direction = toCenterX >= fromCenterX ? 1 : -1;
+
+                x1 = direction > 0
+                    ? from.x + from.width
+                    : from.x;
+
+                x2 = direction > 0
+                    ? to.x
+                    : to.x + to.width;
+
+                y1 = fromCenterY;
+                y2 = toCenterY;
+
+                path = `M ${x1} ${y1} L ${x2} ${y2}`;
+
+                labelX = (x1 + x2) / 2;
+                labelY = (y1 + y2) / 2 - 12;
+            }
+
+            // Same column: vertical connection
+            else if (from.x === to.x) {
+                const direction = toCenterY >= fromCenterY ? 1 : -1;
+
+                x1 = fromCenterX;
+                x2 = toCenterX;
+
+                y1 = direction > 0
+                    ? from.y + from.height
+                    : from.y;
+
+                y2 = direction > 0
+                    ? to.y
+                    : to.y + to.height;
+
+                path = `M ${x1} ${y1} L ${x2} ${y2}`;
+
+                labelX = x1 + 25;
+                labelY = (y1 + y2) / 2;
+            }
+
+            // Different row and column: separate routed connection
+            else {
+                const direction = toCenterY >= fromCenterY ? 1 : -1;
+
+                x1 = fromCenterX;
+                x2 = toCenterX;
+
+                y1 = direction > 0
+                    ? from.y + from.height
+                    : from.y;
+
+                y2 = direction > 0
+                    ? to.y
+                    : to.y + to.height;
+
+                const laneY = (y1 + y2) / 2 + index * 14;
+
+                path = `M ${x1} ${y1}
+                        L ${x1} ${laneY}
+                        L ${x2} ${laneY}
+                        L ${x2} ${y2}`;
+
+                labelX = (x1 + x2) / 2;
+                labelY = laneY - 12;
+            }
+
+            add(`<path d="${path}"
+                fill="none"
+                stroke="#333333"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"/>`);
+
+            // Cardinality label
+            add(`<rect x="${labelX - 19}" y="${labelY - 13}"
+                width="38" height="18"
+                rx="3" fill="#ffffff"/>`);
+
+            text(labelX, labelY, rel.cardinality, 11, 700);
+        });
+          return finishSVG();
+    }
+
+    // SEQUENCE DIAGRAM
+    if (diagramType === "sequence") {
+        const participants = [];
+        const messages = [];
+
+        rawLines.forEach(value => {
+            const participantMatch = value.match(/^Participant\s*:\s*(.+)$/i);
+            const messageMatch = value.match(/^Message\s*:\s*(.+?)\s*->\s*(.+?)\s*:\s*(.+)$/i);
+
+            if (participantMatch) {
+                participants.push(participantMatch[1].trim());
+            } else if (messageMatch) {
+                const from = messageMatch[1].trim();
+                const to = messageMatch[2].trim();
+                const label = messageMatch[3].trim();
+
+                if (!participants.includes(from)) participants.push(from);
+                if (!participants.includes(to)) participants.push(to);
+
+                messages.push({ from, to, label });
+            }
+        });
+
+        const width = Math.max(450, participants.length * 170 + 100);
+        const height = Math.max(220, 150 + messages.length * 75);
+        startSVG(width, height);
+
+        const positions = {};
+
+        participants.forEach((participant, index) => {
+            const x = 90 + index * 170;
+            positions[participant] = x;
+
+            rect(x - 62, 65, 124, 42, participant, colors.purple, 5);
+            add(`<line x1="${x}" y1="107" x2="${x}" y2="${height - 25}"
+                stroke="${colors.line}" stroke-width="1.5" stroke-dasharray="6 5"/>`);
+        });
+
+       
+messages.forEach((message, index) => {
+    const x1 = positions[message.from];
+    const x2 = positions[message.to];
+    const y = 145 + index * 75;
+
+    if (x1 !== undefined && x2 !== undefined) {
+        const middleX = (x1 + x2) / 2;
+        const isReturn = /^Return\b/i.test(message.label);
+
+        // Draw message arrow
+        if (isReturn) {
+            add(`<line x1="${x1}" y1="${y}"
+                x2="${x2}" y2="${y}"
+                stroke="${colors.line}"
+                stroke-width="1.6"
+                stroke-dasharray="6 4"
+                marker-end="url(#arrow)"/>`);
+        } else {
+            line(x1, y, x2, y, true);
+        }
+
+        // Draw message label without covering the lifeline
+text(middleX, y - 15, message.label, 11);
+    }
+});
+
+
+        return finishSVG();
+    }
+
+    // FALLBACK FOR UNKNOWN DIAGRAM TYPES
+    const width = 450;
+    const height = Math.max(150, 100 + rawLines.length * 85);
+    startSVG(width, height);
+
+    rawLines.forEach((value, index) => {
+        rect(100, 65 + index * 85, 250, 50, value);
+    });
+
+    return finishSVG();
+}
+
+
+async function generateDiagram() {
+    if (!diagramDescription || !generateDiagramBtn) return;
+
+    const description = diagramDescription.value.trim();
+
+    if (!description) {
+        setStatus(
+            diagramStatus,
+            "Please describe the diagram first.",
+            "warning"
+        );
+        diagramDescription.focus();
+        return;
+    }
+
+    generateDiagramBtn.disabled = true;
+    setStatus(diagramStatus, "Creating diagram...");
+
+    let objectURL = null;
+
+    try {
+        const type = getValue("diagramType", "flowchart");
+        const svg = createDiagramSVG(type, description);
+
+        const blob = new Blob([svg], {
+            type: "image/svg+xml;charset=utf-8"
+        });
+
+        objectURL = URL.createObjectURL(blob);
+
+        const image = new Image();
+
+        const pngDataURL = await new Promise((resolve, reject) => {
+            image.onload = () => {
+                try {
+                    const canvas = document.createElement("canvas");
+                    canvas.width = image.naturalWidth * 2;
+                    canvas.height = image.naturalHeight * 2;
+
+                    const context = canvas.getContext("2d");
+
+                    if (!context) {
+                        throw new Error("Canvas is unavailable.");
                     }
-                };
 
-                image.onerror = () => {
-                    reject(new Error("Could not convert diagram to PNG."));
-                };
+                    context.fillStyle = "#ffffff";
+                    context.fillRect(0, 0, canvas.width, canvas.height);
 
-                image.src = objectURL;
-            });
+                    context.drawImage(
+                        image,
+                        0,
+                        0,
+                        canvas.width,
+                        canvas.height
+                    );
 
-            const caption =
-                getValue("diagramCaption").trim() ||
-                `${type.charAt(0).toUpperCase() + type.slice(1)} diagram`;
+                    const png = canvas.toDataURL("image/png");
 
-            addFigure({
-                kind: "diagram",
-                type,
-                caption,
-                svg: "",
-                dataUrl: pngDataURL,
-                mimeType: "image/png",
-                filename: `${type}_diagram.png`
-            });
+                    if (!png.startsWith("data:image/png;base64,")) {
+                        throw new Error("Could not create PNG image data.");
+                    }
 
-            setStatus(
-                diagramStatus,
-                "Diagram added successfully.",
-                "success"
-            );
+                    resolve(png);
+                } catch (error) {
+                    reject(error);
+                }
+            };
 
-        } catch (error) {
-            console.error("Diagram generation error:", error);
+            image.onerror = () => {
+                reject(new Error("Could not convert diagram to PNG."));
+            };
 
-            setStatus(
-                diagramStatus,
-                error.message || "Could not create the diagram.",
-                "error"
-            );
+            image.src = objectURL;
+        });
 
-        } finally {
-            if (objectURL) URL.revokeObjectURL(objectURL);
-            generateDiagramBtn.disabled = false;
-        }
+        const caption =
+            getValue("diagramCaption").trim() ||
+            `${type.charAt(0).toUpperCase() + type.slice(1)} diagram`;
+
+        addFigure({
+            kind: "diagram",
+            type,
+            caption,
+            svg: "",
+            dataUrl: pngDataURL,
+            mimeType: "image/png",
+            filename: `${type}_diagram.png`
+        });
+
+        setStatus(
+            diagramStatus,
+            "Diagram added successfully.",
+            "success"
+        );
+
+    } catch (error) {
+        console.error("Diagram generation error:", error);
+
+        setStatus(
+            diagramStatus,
+            error.message || "Could not create the diagram.",
+            "error"
+        );
+
+    } finally {
+        if (objectURL) URL.revokeObjectURL(objectURL);
+        generateDiagramBtn.disabled = false;
     }
+}
 
-    generateDiagramBtn?.addEventListener("click", generateDiagram);
+generateDiagramBtn?.addEventListener("click", generateDiagram);
+
 
     /* =====================================================
        IMAGE UPLOAD

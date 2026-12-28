@@ -439,11 +439,40 @@ function mentorProjectCategory(project) {
     );
 }
 
+
 async function mentorLoadSavedProjects() {
     try {
         const data = await mentorRequest(MENTOR_API.projectIdeas);
 
         MentorApp.savedProjects = mentorNormalizeProjects(data);
+
+        // Restore the active project saved in the student's session.
+        const activeId = data.active_idea_id;
+
+        if (activeId !== null && activeId !== undefined) {
+            const activeProject = mentorFindProject(activeId);
+
+            if (activeProject) {
+                MentorApp.activeProjectId = mentorProjectId(activeProject);
+                MentorApp.activeProjectTitle = mentorProjectTitle(activeProject);
+                MentorApp.activeProjectDescription =
+                    mentorProjectDescription(activeProject);
+                MentorApp.activeProjectMode = "saved";
+
+                mentorValue("projectSearchInput", MentorApp.activeProjectTitle);
+                mentorValue(
+                    "mentorProjectDescription",
+                    MentorApp.activeProjectDescription
+                );
+
+                mentorText("selectedProjectTitle", MentorApp.activeProjectTitle);
+                mentorText(
+                    "selectedProjectDescription",
+                    MentorApp.activeProjectDescription ||
+                    "No description has been saved for this idea."
+                );
+            }
+        }
 
         mentorPopulateProjectSelect();
         mentorRenderProjectDropdown(mentorGetValue("projectSearchInput"));
@@ -457,13 +486,15 @@ async function mentorLoadSavedProjects() {
         }
 
         return MentorApp.savedProjects;
+
     } catch (error) {
         console.error("Could not load saved project ideas:", error);
 
         const status = mentorElement("projectIdeaStatus");
 
         if (status) {
-            status.textContent = "Could not load saved ideas. You can enter a project manually.";
+            status.textContent =
+                "Could not load saved ideas. You can enter a project manually.";
         }
 
         return [];

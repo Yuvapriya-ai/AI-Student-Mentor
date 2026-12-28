@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+from werkzeug.security import generate_password_hash, check_password_hash
 
 # =========================================================
 # ENVIRONMENT / GEMINI
@@ -305,14 +306,16 @@ def register():
                 message="An account with this email already exists."
             ), 409
 
+        hashed_password = generate_password_hash(password)
+
         cursor.execute(
-    """
-    INSERT INTO student_account
-        (name, email, password, mentor_onboarding_completed)
-    VALUES (%s, %s, %s, %s)
-    """,
-    (name, email, password, 0)
-)
+            """
+            INSERT INTO student_account
+                (name, email, password, mentor_onboarding_completed)
+            VALUES (%s, %s, %s, %s)
+            """,
+            (name, email, hashed_password, 0)
+        )
 
         db.commit()
         return jsonify(success=True, message="Account created successfully.")
@@ -324,6 +327,7 @@ def register():
 
     finally:
         cursor.close()
+
 
 
 
@@ -351,28 +355,63 @@ def login():
     try:
         cursor.execute(
             """
-            SELECT id, name, email
+            SELECT id, name, email, password
             FROM student_account
-            WHERE email = %s AND password = %s
+            WHERE email = %s
             """,
-            (email, password)
+            (email,)
         )
 
         account = cursor.fetchone()
 
-        if account:
+        if not account:
+            return jsonify(
+                success=False,
+                message="Invalid email or password."
+            ), 401
+
+        stored_password = account[3]
+
+        # Verify an existing hashed password.
+        try:
+            password_valid = check_password_hash(
+                stored_password, password
+            )
+        except (ValueError, TypeError):
+            password_valid = False
+
+        # Support older accounts with plain-text passwords.
+        if not password_valid and stored_password == password:
+            password_valid = True
+
+            # Upgrade the old password to a secure hash.
+            new_hash = generate_password_hash(password)
+
+            cursor.execute(
+                """
+                UPDATE student_account
+                SET password = %s
+                WHERE id = %s
+                """,
+                (new_hash, account[0])
+            )
+            db.commit()
+
+        if password_valid:
             session["student_id"] = account[0]
             session["student_name"] = account[1]
             session["student_email"] = account[2]
 
-            # Record successful login in the activity table.
             record_website_activity(
                 student_id=account[0],
                 activity_type="login",
                 page_name="Dashboard"
             )
 
-            return jsonify(success=True, message="Login successful.")
+            return jsonify(
+                success=True,
+                message="Login successful."
+            )
 
         return jsonify(
             success=False,
@@ -381,6 +420,7 @@ def login():
 
     finally:
         cursor.close()
+
 
 @app.route("/logout")
 def logout():
@@ -393,6 +433,86 @@ def login_required():
         return redirect(f"/login?next={request.path}")
     return None
 
+@app.route("/forgot-password")
+def forgot_password():
+    return render_template("forgot_password.html")
+
+@app.route("/api/forgot-password", methods=["POST"])
+def reset_student_password():
+
+    data = request.get_json(silent=True)
+
+    if not data:
+        return jsonify(
+            success=False,
+            message="Invalid request."
+        ), 400
+
+    email = data.get("email", "").strip()
+    new_password = data.get("new_password", "")
+    confirm_password = data.get("confirm_password", "")
+
+    if not email or not new_password or not confirm_password:
+        return jsonify(
+            success=False,
+            message="All fields are required."
+        ), 400
+
+    if new_password != confirm_password:
+        return jsonify(
+            success=False,
+            message="Passwords do not match."
+        ), 400
+
+    cursor = db.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT id
+            FROM student_account
+            WHERE email = %s
+            """,
+            (email,)
+        )
+
+        account = cursor.fetchone()
+
+        if not account:
+            return jsonify(
+                success=False,
+                message="No account found with this email."
+            ), 404
+
+        hashed_password = generate_password_hash(new_password)
+
+        cursor.execute(
+            """
+            UPDATE student_account
+            SET password = %s
+            WHERE id = %s
+            """,
+            (hashed_password, account[0])
+        )
+
+        db.commit()
+
+        return jsonify(
+            success=True,
+            message="Password updated successfully. Please log in."
+        )
+
+    except mysql.connector.Error as error:
+        db.rollback()
+        print("PASSWORD RESET ERROR:", repr(error))
+
+        return jsonify(
+            success=False,
+            message="Unable to update password. Please try again."
+        ), 500
+
+    finally:
+        cursor.close()
 
 # =========================================================
 # STUDENT PROFILE HELPER
@@ -1849,28 +1969,7 @@ Career Goal: {profile.get("career_goal", "Not specified")}
         if profile else "The student is a BCA student."
     )
 
-    project_context = """
-PROJECT:
-AI Student Mentor: An Intelligent Learning and Project Guidance System
-
-ACTUAL TECHNOLOGY STACK:
-- Frontend: HTML, CSS, JavaScript
-- Backend: Python
-- Framework: Flask
-- Database: MySQL
-- AI integration: Gemini API
-- Methodology: Waterfall SDLC
-
-ACTUAL MODULES:
-1. Student Profile Management
-2. Learning Roadmap
-3. AI Project Mentor
-4. Documentation Assistant
-5. Project Viva Assistant
-6. AI Study Assistant
-7. Project Progress Tracker
-8. AI Project Idea Evaluator
-"""
+    
 
     category_description = {
         "general": "General project-related understanding.",

@@ -1269,7 +1269,7 @@ if (diagramType === "activity") {
         const entities = [];
         const relationships = [];
         console.log("CLASS RELATIONSHIPS:", relationships);
-console.log("CLASS POSITIONS:", positions);
+
 
         rawLines.forEach(value => {
             const entityMatch = value.match(/^Entity\s*:\s*([^|]+)(?:\|\s*(.+))?$/i);
